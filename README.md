@@ -16,7 +16,8 @@ Now and then a cryptid drops by to mess things up, after a short warning:
 Set `VISITS = False` in `settings.py` to turn them off.
 
 Stick: move. A: turn. Hold B: faster.
-On controllers that have them, X turns the other way and Y pauses.
+The menu button (- or +): pause.
+On controllers that have them, X turns the other way and Y pauses too.
 
 Change speeds, points and board sizes in `settings.py`.
 Test the rules with `python3 -m unittest discover -s tests`.

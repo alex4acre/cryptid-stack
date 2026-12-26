@@ -226,8 +226,9 @@ def draw_panel(game, number, x):
     draw_piece(piece.cells(), piece.kind, color, x - wide * CELL // 2, top)
     write(CRYPTIDS[player.next][0], small, x, 170)
     write(settings.SPEEDS[player.speed][0], small, x, 194, GREY)
-    write("A: turn", small, x, 300)
-    write("B: faster", small, x, 322)
+    write("A: turn", small, x, 297)
+    write("B: faster", small, x, 317)
+    write("- or +: pause", small, x, 337)
 
 
 def draw_visit(visit, boards_at):
@@ -387,7 +388,7 @@ def pause():
     write("B: stop this game", small, W // 2, 194)
     while not controls.quit:
         frame()
-        if controls.pressed("a") or controls.pressed("y"):
+        if any(controls.pressed(b) for b in ("a", "y", "menu")):
             return True
         if controls.pressed("b"):
             return False
@@ -437,7 +438,8 @@ def play_round(numbers, compete, best):
     while not controls.quit and not any(game.over for game in games):
         draw_games(games, message, best, visit)
         dt = frame()
-        if controls.pressed("y") and not pause():
+        # Holding MENU leaves the game. That's Arcade Box's, and still works here.
+        if (controls.pressed("menu") or controls.pressed("y")) and not pause():
             break
         fast = set()
         for hand in hands:
