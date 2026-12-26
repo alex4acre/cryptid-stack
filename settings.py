@@ -19,3 +19,11 @@ TEAM_BONUS = 50         # extra for each row that both players helped fill
 COMPETE_COLUMNS = 10            # how wide each board is (6 to 10)
 COMPETE_LEVEL_SECONDS = 20      # both boards speed up this often
 COMPETE_FASTEST_FALL = 0.04     # quicker than the team game, so it always ends
+
+# Cryptids drop by to mess things up.
+VISITS = True                   # False for a quiet forest
+VISIT_EVERY = (25, 40)          # seconds between visits, at least and at most
+VISIT_WARNING = 2.5             # seconds of warning first
+DARK_SECONDS = 7                # Mothman turns the lights out
+WIND_SECONDS = 5                # the Jersey Devil's wings blow pieces sideways
+BITES = 4                       # squares the Chupacabra eats

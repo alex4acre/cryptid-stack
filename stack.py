@@ -8,6 +8,9 @@ LOCK_TIME = 0.5         # how long a landed piece can still slide
 LOCK_TIME_B = 0.1       # the same, while B is held
 LOCK_RESETS = 12        # moving restarts that time, but only this often
 CLEAR_TIME = 0.35       # full rows flash this long
+WIND_PUSH = 0.7         # seconds between gusts
+JUNK = "junk"           # what Bigfoot leaves behind
+VISITORS = ("Bigfoot", "Mothman", "Chupacabra", "Jersey Devil", "Kraken")
 
 # Each piece fits in a square box: its size, and the squares it fills.
 SHAPES = {
@@ -69,6 +72,9 @@ class Game:
         self.clear_left = 0.0
         self.spawn_after = None     # who gets a new piece after the flash
         self.version = 0        # goes up whenever the grid changes
+        self.visits = []        # cryptids waiting to do their thing
+        self.dark = self.wind = 0.0     # seconds left
+        self.gust, self.wind_way = 0.0, 1
         self.events = []        # what happened, for sounds and messages
 
     def join(self, number, speed):
@@ -156,6 +162,10 @@ class Game:
             if self.clear_left <= 0:
                 self.remove_rows()
             return
+        while self.visits:
+            self.visit(self.visits.pop(0))
+        self.dark = max(0.0, self.dark - dt)
+        self.blow(dt)
         for player in list(self.players.values()):
             fast = player.number in b_held and player.b_ready
             self.drop(player, dt, fast)
@@ -200,7 +210,7 @@ class Game:
         self.spawn(player)
 
     def start_clear(self, full):
-        team = sum(len({owner for _, owner in self.grid[y]}) > 1 for y in full)
+        team = sum({0, 1} <= {owner for _, owner in self.grid[y]} for y in full)
         points = settings.ROW_POINTS[min(len(full), len(settings.ROW_POINTS) - 1)]
         self.score += (points + team * settings.TEAM_BONUS) * self.level
         self.rows += len(full)
@@ -224,8 +234,78 @@ class Game:
             self.level = level
             self.events.append(("level", level))
 
+    def welcomes(self, visitor):
+        """Would this cryptid's trick do something here, without ending the game?"""
+        height = sum(any(row) for row in self.grid)
+        if visitor == "Bigfoot":
+            return height <= ROWS - 7
+        return visitor == "Jersey Devil" or height >= 2
+
+    def visit(self, visitor):
+        if visitor == "Bigfoot":            # stomps a junk row up from below
+            gap = random.randrange(self.columns - 1)
+            row = [None if x in (gap, gap + 1) else (JUNK, None) for x in range(self.columns)]
+            self.grid = self.grid[1:] + [row]
+        elif visitor == "Mothman":
+            self.dark = settings.DARK_SECONDS
+        elif visitor == "Jersey Devil":
+            self.wind, self.gust = settings.WIND_SECONDS, 0.0
+            self.wind_way = random.choice((-1, 1))
+        elif visitor == "Chupacabra":       # eats from the tops of the columns
+            for _ in range(settings.BITES):
+                tops = [(x, y) for x in range(self.columns)
+                        for y in [next((y for y in range(ROWS) if self.grid[y][x]), None)] if y is not None]
+                if tops:
+                    x, y = random.choice(tops)
+                    self.grid[y][x] = None
+        elif visitor == "Kraken":           # its waves slide the lowest rows around
+            for y in range(ROWS - 5, ROWS):
+                way = random.choice((-2, -1, 1, 2))
+                self.grid[y] = self.grid[y][way:] + self.grid[y][:way]
+        self.version += 1
+        self.make_room(None)
+
+    def blow(self, dt):
+        if not self.wind:
+            return
+        self.wind = max(0.0, self.wind - dt)
+        self.gust += dt
+        if self.gust >= WIND_PUSH:
+            self.gust -= WIND_PUSH
+            for player in self.players.values():
+                if self.fits(player.piece.cells(self.wind_way)):
+                    player.piece.x += self.wind_way
+
     def make_room(self, landed):
         """Blocks can land where the other piece is falling. Lift that piece on top."""
         for player in self.players.values():
             while player is not landed and not self.fits(player.piece.cells()):
                 player.piece.y -= 1
+
+
+class Visits:
+    """Decides which cryptid comes when. In Compete it's the same for both players."""
+
+    def __init__(self):
+        self.visitor = self.last = None
+        self.wait = random.uniform(*settings.VISIT_EVERY)
+
+    def update(self, dt, games):
+        """Returns None, or ("warning" or "visit", who)."""
+        if not settings.VISITS:
+            return None
+        self.wait -= dt
+        if self.wait > 0:
+            return None
+        if self.visitor:
+            visitor, self.last, self.visitor = self.visitor, self.visitor, None
+            self.wait = random.uniform(*settings.VISIT_EVERY)
+            if not all(game.welcomes(visitor) for game in games):
+                visitor = "Jersey Devil"        # the boards changed since the warning
+            for game in games:
+                game.visits.append(visitor)
+            return "visit", visitor
+        self.visitor = random.choice([v for v in VISITORS if v != self.last
+                                      and all(game.welcomes(v) for game in games)] or ["Jersey Devil"])
+        self.wait = settings.VISIT_WARNING
+        return "warning", self.visitor

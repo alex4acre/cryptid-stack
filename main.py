@@ -8,7 +8,7 @@ import pygame
 from arcade_input import Controls
 
 import settings
-from stack import ROWS, SHAPES, Game, Piece
+from stack import JUNK, ROWS, SHAPES, Game, Piece, Visits
 
 W, H, CELL = 640, 360, 16
 BOARD_W, BOARD_H = settings.COLUMNS * CELL, ROWS * CELL
@@ -30,6 +30,10 @@ CRYPTIDS = {
     "J": ("Kraken", (60, 105, 215)),
     "L": ("Yeti", (205, 220, 235)),
 }
+
+TRICKS = {"Bigfoot": "stomps!", "Mothman": "lights out!", "Chupacabra": "ate blocks!",
+          "Jersey Devil": "so windy!", "Kraken": "big waves!"}
+FLY_TIME = 1.0          # a visiting cryptid crosses the board this fast
 
 pygame.mixer.pre_init(22050, -16, 1, 512)
 pygame.init()
@@ -75,6 +79,8 @@ def make_sounds():
         "rows": tune([(523, 0.07), (659, 0.07), (784, 0.14)]),
         "team": tune([(523, 0.07), (659, 0.07), (784, 0.07), (1047, 0.2)]),
         "level": tune([(392, 0.08), (523, 0.08), (659, 0.08), (1047, 0.22)]),
+        "warning": tune([(220, 0.12), (208, 0.12), (220, 0.12), (208, 0.2)]),
+        "visit": tune([(110, 0.1), (165, 0.1), (98, 0.3)], 3200),
         "over": tune([(392, 0.18), (330, 0.18), (262, 0.18), (196, 0.4)]),
     }
 
@@ -115,6 +121,17 @@ def draw_tile(kind):
     return tile.convert()
 
 
+def draw_junk():
+    """Dirt with a footprint."""
+    tile = pygame.Surface((CELL, CELL))
+    tile.fill((58, 54, 52))
+    pygame.draw.rect(tile, (98, 92, 88), (1, 1, 13, 13))
+    pygame.draw.ellipse(tile, (52, 48, 46), (5, 6, 5, 7))
+    for x in (4, 7, 10):
+        pygame.draw.rect(tile, (52, 48, 46), (x, 3, 2, 2))
+    return tile.convert()
+
+
 def draw_background():
     """The forest at night, drawn once."""
     picture = pygame.Surface((W, H)).convert()
@@ -136,6 +153,9 @@ def draw_background():
 
 sounds = make_sounds()
 tiles = {kind: draw_tile(kind) for kind in SHAPES}
+faces = {CRYPTIDS[kind][0]: pygame.transform.scale(tile, (64, 64)) for kind, tile in tiles.items()}
+colors = dict(CRYPTIDS.values())
+tiles[JUNK] = draw_junk()
 background = draw_background()
 boards = {}     # the landed blocks of each board, drawn again only when they change
 
@@ -210,6 +230,24 @@ def draw_panel(game, number, x):
     write("B: faster", small, x, 322)
 
 
+def draw_visit(visit, boards_at):
+    """The news beside the board, and the cryptid itself going past."""
+    what, visitor, seconds = visit
+    side = boards_at[0][0] // 2
+    if what == "visit" or int(seconds * 5) % 2 == 0:
+        for x in (side, W - side):
+            screen.fill(colors[visitor], (x - 62, 240, 124, 52))
+            screen.fill(BLACK, (x - 60, 242, 120, 48))
+            write(visitor, small, x, 249)
+            write(TRICKS[visitor] if what == "visit" else "is coming!", small, x, 269, GOLD)
+    if what == "visit" and seconds < FLY_TIME:
+        for left, wide in boards_at:
+            screen.set_clip((left, TOP, wide, BOARD_H))
+            x = left - 64 + int((wide + 64) * seconds / FLY_TIME)
+            screen.blit(faces[visitor], (x, TOP + 130 - abs(int(seconds * 60) % 20 - 10)))
+        screen.set_clip(None)
+
+
 def draw_board(game, left):
     """One board with its landed blocks, shadows and falling pieces."""
     slot = min(game.players, default=0) if game.compete else 0
@@ -223,7 +261,15 @@ def draw_board(game, left):
         boards[slot] = ((game, game.version), board)
     wide = game.columns * CELL
     screen.fill(PLAYER[slot] if game.compete else GREY, (left - 3, TOP - 3, wide + 6, BOARD_H + 6))
-    screen.blit(board, (left, TOP))
+    if game.dark:       # only the squares around the falling pieces can be seen
+        screen.fill(BLACK, (left, TOP, wide, BOARD_H))
+        for player in game.players.values():
+            cells = player.piece.cells()
+            x, y = min(x for x, _ in cells) - 2, min(y for _, y in cells) - 2
+            light = pygame.Rect(x * CELL, y * CELL, 8 * CELL, 8 * CELL).clip(board.get_rect())
+            screen.blit(board, (left + light.x, TOP + light.y), light)
+    else:
+        screen.blit(board, (left, TOP))
     screen.set_clip((left, TOP, wide, BOARD_H))
     if game.clearing and int(game.clear_left * 14) % 2 == 0:
         for y in game.clearing:
@@ -237,7 +283,7 @@ def draw_board(game, left):
     screen.set_clip(None)
 
 
-def draw_games(games, message, best):
+def draw_games(games, message, best, visit=None):
     """The team game has one board, compete has one for each player."""
     screen.blit(background, (0, 0))
     game = games[0]
@@ -259,6 +305,12 @@ def draw_games(games, message, best):
         write(f"Best {max(best, game.score)}", small, LEFT // 2, 24, GREY)
         draw_panel(game, 0, LEFT // 2)
         draw_panel(game, 1, W - LEFT // 2)
+    if visit:
+        wide = game.columns * CELL
+        if game.compete:
+            draw_visit(visit, [(W // 2 - GAP // 2 - wide, wide), (W // 2 + GAP // 2, wide)])
+        else:
+            draw_visit(visit, [(LEFT, wide)])
     if message:
         screen.fill(BLACK, (W // 2 - 110, TOP + 54, 220, 36))
         write(message, medium, W // 2, TOP + 60, GOLD)
@@ -381,8 +433,9 @@ def play_round(numbers, compete, best):
         games[number if compete else 0].join(number, speeds[number])
     hands = [Hands(0), Hands(1)]
     message, message_left = "Go!", 1.0
+    visits, visit = Visits(), None      # visit is what happens, who does it and for how long already
     while not controls.quit and not any(game.over for game in games):
-        draw_games(games, message, best)
+        draw_games(games, message, best, visit)
         dt = frame()
         if controls.pressed("y") and not pause():
             break
@@ -400,6 +453,14 @@ def play_round(numbers, compete, best):
             # Someone who walked away shouldn't bury the one still playing.
             if hand.idle > SIT_OUT and len(game.players) > 1 and not game.clearing:
                 game.leave(number)
+        if visit:
+            visit = (*visit[:2], visit[2] + dt)
+            if visit[0] == "visit" and visit[2] > 3 and not any(game.dark or game.wind for game in games):
+                visit = None
+        news = visits.update(dt, games)
+        if news:
+            visit = (*news, 0.0)
+            play(news[0])
         for game in games:
             game.update(dt, fast)
 
