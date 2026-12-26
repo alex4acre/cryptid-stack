@@ -7,7 +7,7 @@ START_FALL = 0.80       # seconds for a piece to fall one square on level 1
 FASTER = 0.86           # each level multiplies the time by this
 FASTEST_FALL = 0.10     # it never gets quicker than this
 
-B_FALL = 0.04           # seconds for each square while B is held
+DOWN_FALL = 0.04           # seconds for each square while down is held
 
 # Each player picks one of these. A bigger number falls slower.
 SPEEDS = [("Slow", 1.8), ("Normal", 1.0), ("Fast", 0.6)]

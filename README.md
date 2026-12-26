@@ -15,7 +15,7 @@ Now and then a cryptid drops by to mess things up, after a short warning:
 
 Set `VISITS = False` in `settings.py` to turn them off.
 
-Stick: move. A: turn. Hold B: faster.
+Stick: move. A: turn. Hold Down: faster.
 The menu button (- or +): pause.
 On controllers that have them, X turns the other way and Y pauses too.
 

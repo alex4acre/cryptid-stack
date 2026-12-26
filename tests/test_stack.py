@@ -51,11 +51,11 @@ class Rules(unittest.TestCase):
         self.assertEqual(game.grid[-2][9], ("I", 1))
         self.assertEqual(game.grid[-1][:3], [("O", 0), ("O", 0), None])
 
-    def test_b_is_faster_but_waits_for_a_new_press(self):
+    def test_down_is_faster_but_waits_for_a_new_press(self):
         game = two_players()
         for _ in range(12):
             game.update(1 / 60, {0})
-        self.assertLessEqual(game.players[0].piece.y, 0)    # B was never let go
+        self.assertLessEqual(game.players[0].piece.y, 0)    # down was never let go
         game.update(1 / 60)
         for _ in range(12):
             game.update(1 / 60, {0})

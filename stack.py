@@ -5,7 +5,7 @@ import settings
 
 ROWS = 20
 LOCK_TIME = 0.5         # how long a landed piece can still slide
-LOCK_TIME_B = 0.1       # the same, while B is held
+LOCK_TIME_FAST = 0.1       # the same, while down is held
 LOCK_RESETS = 12        # moving restarts that time, but only this often
 CLEAR_TIME = 0.35       # full rows flash this long
 WIND_PUSH = 0.7         # seconds between gusts
@@ -49,7 +49,7 @@ class Stacker:
         self.next = self.draw()
         self.fall = self.landed = 0.0
         self.resets = 0
-        self.b_ready = False    # B has to be let go before it works on a new piece
+        self.down_ready = False    # down has to be let go before it works on a new piece
 
     def draw(self):
         """Every kind comes once before any comes again."""
@@ -94,7 +94,7 @@ class Game:
         player.piece = Piece(kind, middle - (size + 1) // 2, -1 if kind == "I" else 0)
         player.fall = player.landed = 0.0
         player.resets = 0
-        player.b_ready = False
+        player.down_ready = False
         if not self.fits(player.piece.cells()):
             self.end()
 
@@ -147,16 +147,16 @@ class Game:
         fastest = settings.COMPETE_FASTEST_FALL if self.compete else settings.FASTEST_FALL
         return max(fastest, time * settings.SPEEDS[player.speed][1])
 
-    def update(self, dt, b_held=()):
-        """Move time on. b_held has the numbers of the players holding B."""
+    def update(self, dt, down_held=()):
+        """Move time on. down_held has the numbers of the players holding down."""
         if self.over:
             return
         self.time += dt
         if self.compete:
             self.reach_level(1 + int(self.time / settings.COMPETE_LEVEL_SECONDS))
         for player in self.players.values():
-            if player.number not in b_held:
-                player.b_ready = True
+            if player.number not in down_held:
+                player.down_ready = True
         if self.clearing:
             self.clear_left -= dt
             if self.clear_left <= 0:
@@ -167,7 +167,7 @@ class Game:
         self.dark = max(0.0, self.dark - dt)
         self.blow(dt)
         for player in list(self.players.values()):
-            fast = player.number in b_held and player.b_ready
+            fast = player.number in down_held and player.down_ready
             self.drop(player, dt, fast)
             if self.over or self.clearing:
                 return
@@ -177,11 +177,11 @@ class Game:
         if not self.fits(piece.cells(0, 1)):
             player.fall = 0.0
             player.landed += dt
-            if player.landed >= (LOCK_TIME_B if fast else LOCK_TIME):
+            if player.landed >= (LOCK_TIME_FAST if fast else LOCK_TIME):
                 self.lock(player)
             return
         normal = self.fall_time(player)
-        time = min(normal, settings.B_FALL) if fast else normal
+        time = min(normal, settings.DOWN_FALL) if fast else normal
         player.fall = min(player.fall, time) + dt
         while player.fall >= time and self.fits(piece.cells(0, 1)):
             player.fall -= time

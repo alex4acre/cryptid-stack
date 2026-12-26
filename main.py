@@ -227,7 +227,7 @@ def draw_panel(game, number, x):
     write(CRYPTIDS[player.next][0], small, x, 170)
     write(settings.SPEEDS[player.speed][0], small, x, 194, GREY)
     write("A: turn", small, x, 297)
-    write("B: faster", small, x, 317)
+    write("Down: faster", small, x, 317)
     write("- or +: pause", small, x, 337)
 
 
@@ -402,10 +402,10 @@ class Hands:
         self.number = number
         self.buttons = controls.players[number]
         self.direction, self.repeat, self.idle = 0, 0.0, 0.0
-        self.b_blocked = True       # B from the last screen shouldn't do anything
+        self.down_blocked = True       # down from the last screen shouldn't do anything
 
     def play(self, game, dt):
-        """Returns True while B speeds the piece up."""
+        """Returns True while down speeds the piece up."""
         buttons, number = self.buttons, self.number
         busy = buttons.x or any(buttons.held(b) for b in ("a", "b", "up", "down", "x"))
         self.idle = 0.0 if busy else self.idle + dt
@@ -422,9 +422,9 @@ class Hands:
             while self.repeat <= 0:
                 self.repeat += REPEAT
                 game.move(number, buttons.x)
-        if not buttons.held("b"):
-            self.b_blocked = False
-        return buttons.held("b") and not self.b_blocked
+        if not buttons.held("down"):
+            self.down_blocked = False
+        return buttons.held("down") and not self.down_blocked
 
 
 def play_round(numbers, compete, best):
