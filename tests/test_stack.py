@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import settings  # noqa: E402
-from stack import ROWS, VISITORS, Game, Piece, Visits  # noqa: E402
+from stack import CRYPTIDS, ROWS, Game, Piece, Stacker  # noqa: E402
 
 
 def two_players():
@@ -80,54 +80,85 @@ class Rules(unittest.TestCase):
         self.assertTrue(game.over)
         self.assertLess(game.time, 300)
 
-    def test_visits_leave_the_game_playable(self):
-        for seed in range(300):
-            random.seed(seed)
-            game = two_players()
-            high = random.randint(2, ROWS - 7)
-            for y in range(ROWS - high, ROWS):
-                game.grid[y] = [("T", 0) if random.random() < 0.6 else None for _ in range(game.columns)]
-                game.grid[y][0], game.grid[y][5] = ("T", 1), None
-            for player in game.players.values():
-                player.piece.y = ROWS - high - 3
-            for visitor in VISITORS:
-                before = sum(map(bool, sum(game.grid, [])))
-                if game.welcomes(visitor):
-                    game.visit(visitor)
-                after = sum(map(bool, sum(game.grid, [])))
-                if visitor == "Chupacabra":
-                    self.assertEqual(after, before - settings.BITES)
-                elif visitor != "Bigfoot":
-                    self.assertEqual(after, before)
-                self.assertFalse(any(all(row) for row in game.grid))
-                for player in game.players.values():
-                    self.assertTrue(game.fits(player.piece.cells()))
+    def test_one_in_five_is_a_cryptid(self):
+        player = Stacker(0, 1)
+        player.turns = []
+        drawn = [player.draw()[1] for _ in range(35)]
+        self.assertEqual(sorted(filter(None, drawn)), sorted(CRYPTIDS))
 
-    def test_same_visitor_for_both_after_a_warning(self):
-        games = [Game(True), Game(True)]
-        visits, news = Visits(), []
-        for _ in range(60 * 45):
-            what = visits.update(1 / 60, games)
-            if what:
-                news.append(what)
-        (first, warned), (then, came) = news[:2]
-        self.assertEqual((first, then), ("warning", "visit"))
-        self.assertEqual(warned, came)
-        self.assertEqual(games[0].visits, [came])
-        self.assertEqual(games[0].visits, games[1].visits)
+    def test_mothman_flashes(self):
+        piece = Piece("T", 0, 0, "Mothman")
+        seen = []
+        for _ in range(30):
+            piece.age += 0.1
+            seen.append(piece.seen)
+        self.assertIn(True, seen)
+        self.assertIn(False, seen)
+
+    def test_bigfoot_drops_and_squashes(self):
+        game = Game()
+        game.join(0, 1)
+        game.grid[-3][4] = game.grid[-3][5] = ("T", 1)
+        game.players[0].piece = Piece("O", 4, 0, "Bigfoot")
+        game.update(settings.BIGFOOT_WAIT - 0.1)
+        self.assertIsNone(game.grid[-1][4])
+        game.update(0.2)
+        self.assertEqual([game.grid[y][4] and game.grid[y][4][0] for y in (-1, -2, -3, -4)],
+                         ["T", "Bigfoot", "Bigfoot", None])
+
+    def test_down_makes_bigfoot_drop_at_once(self):
+        game = Game()
+        game.join(0, 1)
+        game.players[0].piece = Piece("O", 4, 0, "Bigfoot")
+        game.update(0.01)
+        game.update(0.01, {0})
+        self.assertEqual(game.grid[-1][4], ("Bigfoot", 0))
+
+    def test_yeti_slides_until_pushed_back(self):
+        game = Game()
+        game.join(0, 1)
+        game.players[0].piece = piece = Piece("O", 2, 0, "Yeti")
+        game.move(0, 1)
+        for _ in range(20):
+            game.update(1 / 60)
+        slid = piece.x
+        self.assertGreater(slid, 4)
+        game.move(0, -1)
+        for _ in range(20):
+            game.update(1 / 60)
+        self.assertEqual(piece.x, slid)
+
+    def test_lake_monster_dives_where_its_shadow_is(self):
+        game = Game()
+        game.join(0, 1)
+        for x in range(3, 9):
+            game.grid[-3][x] = ("T", 1)
+        game.players[0].piece = piece = Piece("O", 4, ROWS - 5, "Lake Monster")
+        self.assertEqual(game.shadow(piece), 3)
+        game.lock(game.players[0])
+        self.assertEqual(game.grid[-1][4], ("Lake Monster", 0))
+        self.assertEqual(game.grid[-3][4], ("T", 1))
+
+    def test_chupacabra_eats_and_kraken_keeps_every_block(self):
+        for cryptid, eaten in (("Chupacabra", settings.BITES), ("Kraken", 0)):
+            game = Game()
+            game.join(0, 1)
+            for x in range(3, 9):
+                game.grid[-1][x] = game.grid[-2][x] = ("T", 1)
+            game.players[0].piece = Piece("I", 4, ROWS - 4, cryptid)
+            game.lock(game.players[0])
+            self.assertEqual(sum(map(bool, sum(game.grid, []))), 12 + 4 - eaten)
 
     def test_random_games(self):
         for seed in range(60):
             random.seed(seed)
             game = two_players()
-            visits = Visits()
             for _ in range(40000):
                 if game.over:
                     break
                 number = random.randrange(2)
                 random.choice([lambda: game.move(number, 1), lambda: game.move(number, -1),
                                lambda: game.rotate(number), lambda: None])()
-                visits.update(1 / 30, [game])
                 game.update(1 / 30, {n for n in (0, 1) if random.random() < 0.8})
                 if not game.clearing and not game.over:
                     for player in game.players.values():

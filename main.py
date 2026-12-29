@@ -8,7 +8,7 @@ import pygame
 from arcade_input import Controls
 
 import settings
-from stack import JUNK, ROWS, SHAPES, Game, Piece, Visits
+from stack import ROWS, SHAPES, Game, Piece
 
 W, H, CELL = 640, 360, 16
 BOARD_W, BOARD_H = settings.COLUMNS * CELL, ROWS * CELL
@@ -20,20 +20,19 @@ PLAYER = [(255, 150, 40), (70, 220, 255)]       # orange and light blue
 FIRST_REPEAT, REPEAT = 0.18, 0.05               # holding left or right
 SIT_OUT = 25                                    # seconds without a button
 
-# Each piece is a cryptid: its name and color
-CRYPTIDS = {
-    "I": ("Lake Monster", (50, 170, 110)),
-    "O": ("Bigfoot", (150, 95, 55)),
-    "T": ("Mothman", (120, 90, 190)),
-    "S": ("Chupacabra", (150, 190, 60)),
-    "Z": ("Jersey Devil", (205, 60, 70)),
-    "J": ("Kraken", (60, 105, 215)),
-    "L": ("Yeti", (205, 220, 235)),
-}
+PLAIN = {"I": (70, 185, 190), "O": (215, 185, 70), "T": (165, 105, 190), "S": (100, 175, 95),
+         "Z": (200, 90, 85), "J": (85, 115, 200), "L": (215, 135, 65)}
 
-TRICKS = {"Bigfoot": "stomps!", "Mothman": "lights out!", "Chupacabra": "ate blocks!",
-          "Jersey Devil": "so windy!", "Kraken": "big waves!"}
-FLY_TIME = 1.0          # a visiting cryptid crosses the board this fast
+# The special pieces: the shape on the title screen, a color and what they do
+CRYPTIDS = {
+    "Lake Monster": ("I", (50, 170, 110), "dives deep!"),
+    "Bigfoot": ("O", (150, 95, 55), "big stomp!"),
+    "Mothman": ("T", (120, 90, 190), "in and out!"),
+    "Chupacabra": ("S", (150, 190, 60), "eats blocks!"),
+    "Jersey Devil": ("Z", (205, 60, 70), "flaps around!"),
+    "Kraken": ("J", (60, 105, 215), "makes waves!"),
+    "Yeti": ("L", (205, 220, 235), "slides on ice!"),
+}
 
 pygame.mixer.pre_init(22050, -16, 1, 512)
 pygame.init()
@@ -47,6 +46,7 @@ save_file = Path(os.environ.get("ARCADE_SAVE_DIR", ".")) / "best.txt"
 speeds = [1, 1]         # what each player picked, in settings.SPEEDS
 wins = [0, 0]           # in Compete, until the game is closed
 words = {}
+woke_up = False
 
 
 def write(text, font, x, y, color=WHITE):
@@ -79,15 +79,27 @@ def make_sounds():
         "rows": tune([(523, 0.07), (659, 0.07), (784, 0.14)]),
         "team": tune([(523, 0.07), (659, 0.07), (784, 0.07), (1047, 0.2)]),
         "level": tune([(392, 0.08), (523, 0.08), (659, 0.08), (1047, 0.22)]),
-        "warning": tune([(220, 0.12), (208, 0.12), (220, 0.12), (208, 0.2)]),
-        "visit": tune([(110, 0.1), (165, 0.1), (98, 0.3)], 3200),
+        "cryptid": tune([(165, 0.06), (220, 0.06), (147, 0.14)]),
+        "stomp": tune([(70, 0.12), (50, 0.25)], 5000),
         "over": tune([(392, 0.18), (330, 0.18), (262, 0.18), (196, 0.4)]),
     }
 
 
-def draw_tile(kind):
-    """One square of a cryptid. Every kind has its own face, not only its own color."""
-    color = CRYPTIDS[kind][1]
+def draw_plain(kind):
+    """One square of a plain block."""
+    color = PLAIN[kind]
+    tile = pygame.Surface((CELL, CELL))
+    tile.fill([c * 5 // 10 for c in color])
+    pygame.draw.rect(tile, color, (1, 1, 13, 13))
+    pygame.draw.rect(tile, [c * 8 // 10 for c in color], (4, 4, 8, 8))
+    pygame.draw.line(tile, [min(255, c + 45) for c in color], (1, 1), (13, 1))
+    pygame.draw.line(tile, [min(255, c + 45) for c in color], (1, 1), (1, 13))
+    return tile.convert()
+
+
+def draw_cryptid(name):
+    """One square of a cryptid. Each has its own face, not only its own color."""
+    kind, color, _ = CRYPTIDS[name]
     tile = pygame.Surface((CELL, CELL))
     tile.fill([c * 6 // 10 for c in color])
     pygame.draw.rect(tile, color, (1, 1, 13, 13))
@@ -121,17 +133,6 @@ def draw_tile(kind):
     return tile.convert()
 
 
-def draw_junk():
-    """Dirt with a footprint."""
-    tile = pygame.Surface((CELL, CELL))
-    tile.fill((58, 54, 52))
-    pygame.draw.rect(tile, (98, 92, 88), (1, 1, 13, 13))
-    pygame.draw.ellipse(tile, (52, 48, 46), (5, 6, 5, 7))
-    for x in (4, 7, 10):
-        pygame.draw.rect(tile, (52, 48, 46), (x, 3, 2, 2))
-    return tile.convert()
-
-
 def draw_background():
     """The forest at night, drawn once."""
     picture = pygame.Surface((W, H)).convert()
@@ -152,10 +153,8 @@ def draw_background():
 
 
 sounds = make_sounds()
-tiles = {kind: draw_tile(kind) for kind in SHAPES}
-faces = {CRYPTIDS[kind][0]: pygame.transform.scale(tile, (64, 64)) for kind, tile in tiles.items()}
-colors = dict(CRYPTIDS.values())
-tiles[JUNK] = draw_junk()
+tiles = {kind: draw_plain(kind) for kind in SHAPES}
+tiles.update({name: draw_cryptid(name) for name in CRYPTIDS})
 background = draw_background()
 boards = {}     # the landed blocks of each board, drawn again only when they change
 
@@ -204,9 +203,9 @@ def outline(cells, color, left, top, width):
             screen.fill(color, (px + CELL - width, py, width, CELL))
 
 
-def draw_piece(cells, kind, color, left, top):
+def draw_piece(cells, look, color, left, top):
     for x, y in cells:
-        screen.blit(tiles[kind], (left + x * CELL, top + y * CELL))
+        screen.blit(tiles[look], (left + x * CELL, top + y * CELL))
     outline(cells, color, left, top, 2)
 
 
@@ -220,33 +219,23 @@ def draw_panel(game, number, x):
         write("to join!", small, x, 152)
         return
     write("Next", small, x, 106, GREY)
-    piece = Piece(player.next, 0, 0)
+    kind, cryptid = player.next
+    piece = Piece(kind, 0, 0, cryptid)
     wide = max(cx for cx, _ in piece.shape) + 1
-    top = 130 - (CELL if player.next == "I" else 0)
-    draw_piece(piece.cells(), piece.kind, color, x - wide * CELL // 2, top)
-    write(CRYPTIDS[player.next][0], small, x, 170)
+    draw_piece(piece.cells(), piece.look, color, x - wide * CELL // 2, 130 - (CELL if kind == "I" else 0))
+    if cryptid:
+        write(cryptid, small, x, 170)
     write(settings.SPEEDS[player.speed][0], small, x, 194, GREY)
+    now = player.piece.cryptid
+    if now and not (game.clearing and player is game.spawn_after):      # say what this one does
+        _, edge, trick = CRYPTIDS[now]
+        screen.fill(edge, (x - 64, 240, 128, 52))
+        screen.fill(BLACK, (x - 62, 242, 124, 48))
+        write(now, small, x, 249)
+        write(trick, small, x, 269, GOLD)
     write("A: turn", small, x, 297)
     write("Down: faster", small, x, 317)
     write("- or +: pause", small, x, 337)
-
-
-def draw_visit(visit, boards_at):
-    """The news beside the board, and the cryptid itself going past."""
-    what, visitor, seconds = visit
-    side = boards_at[0][0] // 2
-    if what == "visit" or int(seconds * 5) % 2 == 0:
-        for x in (side, W - side):
-            screen.fill(colors[visitor], (x - 62, 240, 124, 52))
-            screen.fill(BLACK, (x - 60, 242, 120, 48))
-            write(visitor, small, x, 249)
-            write(TRICKS[visitor] if what == "visit" else "is coming!", small, x, 269, GOLD)
-    if what == "visit" and seconds < FLY_TIME:
-        for left, wide in boards_at:
-            screen.set_clip((left, TOP, wide, BOARD_H))
-            x = left - 64 + int((wide + 64) * seconds / FLY_TIME)
-            screen.blit(faces[visitor], (x, TOP + 130 - abs(int(seconds * 60) % 20 - 10)))
-        screen.set_clip(None)
 
 
 def draw_board(game, left):
@@ -262,36 +251,29 @@ def draw_board(game, left):
         boards[slot] = ((game, game.version), board)
     wide = game.columns * CELL
     screen.fill(PLAYER[slot] if game.compete else GREY, (left - 3, TOP - 3, wide + 6, BOARD_H + 6))
-    if game.dark:       # only the squares around the falling pieces can be seen
-        screen.fill(BLACK, (left, TOP, wide, BOARD_H))
-        for player in game.players.values():
-            cells = player.piece.cells()
-            x, y = min(x for x, _ in cells) - 2, min(y for _, y in cells) - 2
-            light = pygame.Rect(x * CELL, y * CELL, 8 * CELL, 8 * CELL).clip(board.get_rect())
-            screen.blit(board, (left + light.x, TOP + light.y), light)
-    else:
-        screen.blit(board, (left, TOP))
+    screen.blit(board, (left, TOP))
     screen.set_clip((left, TOP, wide, BOARD_H))
     if game.clearing and int(game.clear_left * 14) % 2 == 0:
         for y in game.clearing:
             screen.fill(WHITE, (left, TOP + y * CELL, wide, CELL))
     falling = [p for p in game.players.values() if not (game.clearing and p is game.spawn_after)]
+    falling = [p for p in falling if p.piece.seen]
     for player in falling:
         shadow = player.piece.cells(0, game.shadow(player.piece))
         outline(shadow, [c * 6 // 10 for c in PLAYER[player.number]], left, TOP, 2)
     for player in falling:
-        draw_piece(player.piece.cells(), player.piece.kind, PLAYER[player.number], left, TOP)
+        draw_piece(player.piece.cells(), player.piece.look, PLAYER[player.number], left, TOP)
     screen.set_clip(None)
 
 
-def draw_games(games, message, best, visit=None):
+def draw_games(games, message, best, shake=0):
     """The team game has one board, compete has one for each player."""
     screen.blit(background, (0, 0))
     game = games[0]
     if game.compete:
         wide = game.columns * CELL
-        draw_board(games[0], W // 2 - GAP // 2 - wide)
-        draw_board(games[1], W // 2 + GAP // 2)
+        draw_board(games[0], W // 2 - GAP // 2 - wide + shake)
+        draw_board(games[1], W // 2 + GAP // 2 + shake)
         write(f"Time {clock_text(max(g.time for g in games))}", small, W // 2 - 60, 5, GOLD)
         write(f"Level {max(g.level for g in games)}", small, W // 2 + 60, 5)
         side = (W // 2 - GAP // 2 - wide) // 2
@@ -299,19 +281,13 @@ def draw_games(games, message, best, visit=None):
             draw_panel(games[number], number, x)
             write(f"Rows {games[number].rows}", small, x, 218)
     else:
-        draw_board(game, LEFT)
+        draw_board(game, LEFT + shake)
         write(f"Score {game.score}", small, W // 2 - 80, 5, GOLD)
         write(f"Rows {game.rows}", small, W // 2 + 20, 5)
         write(f"Level {game.level}", small, W // 2 + 95, 5)
         write(f"Best {max(best, game.score)}", small, LEFT // 2, 24, GREY)
         draw_panel(game, 0, LEFT // 2)
         draw_panel(game, 1, W - LEFT // 2)
-    if visit:
-        wide = game.columns * CELL
-        if game.compete:
-            draw_visit(visit, [(W // 2 - GAP // 2 - wide, wide), (W // 2 + GAP // 2, wide)])
-        else:
-            draw_visit(visit, [(LEFT, wide)])
     if message:
         screen.fill(BLACK, (W // 2 - 110, TOP + 54, 220, 36))
         write(message, medium, W // 2, TOP + 60, GOLD)
@@ -324,9 +300,11 @@ def clock_text(seconds):
 def frame():
     """Show the picture and read the buttons. Returns the seconds since the last one."""
     pygame.display.flip()
-    dt = min(clock.tick(60) / 1000, 0.05)
+    global woke_up
+    passed = clock.tick(60) / 1000
+    woke_up = passed > 5        # Arcade Box freezes a game that nobody is playing
     controls.update(pygame.event.get())
-    return dt
+    return min(passed, 0.05)
 
 
 def title(best, compete):
@@ -356,9 +334,8 @@ def title(best, compete):
                 ready[1] = False
         screen.blit(background, (0, 0))
         write("Cryptid Stack", big, W // 2, 14, GOLD)
-        for i, kind in enumerate(SHAPES):
-            piece = Piece(kind, 0, 0)
-            draw_piece(piece.cells(), kind, BLACK, 58 + i * 78, 72)
+        for i, (name, (kind, *_)) in enumerate(CRYPTIDS.items()):
+            draw_piece(Piece(kind, 0, 0).cells(), name, BLACK, 58 + i * 78, 72)
         for name, picked, x in (("Team up", not compete, 230), ("Compete", compete, 410)):
             if picked:
                 screen.fill(GOLD, (x - 74, 116, 148, 36))
@@ -381,18 +358,26 @@ def title(best, compete):
 
 
 def pause():
-    """Returns False to stop the round."""
-    screen.fill(BLACK, (W // 2 - 124, 120, 248, 110))
-    write("Paused", medium, W // 2, 134, GOLD)
-    write("A: go on", small, W // 2, 170)
-    write("B: stop this game", small, W // 2, 194)
+    """Returns what the players choose."""
+    options, row = ["Resume", "Restart", "Title screen", "Exit game"], 0
+    if pygame.mixer.get_init():
+        pygame.mixer.stop()
     while not controls.quit:
+        screen.fill(GREY, (W // 2 - 124, 92, 248, 196))
+        screen.fill(BLACK, (W // 2 - 121, 95, 242, 190))
+        write("Paused", medium, W // 2, 108, GOLD)
+        for i, option in enumerate(options):
+            if i == row:
+                screen.fill(GOLD, (W // 2 - 90, 141 + i * 28, 180, 26))
+            write(option, small, W // 2, 146 + i * 28, BLACK if i == row else WHITE)
+        write("A: choose   B: back", small, W // 2, 262, GREY)
         frame()
-        if any(controls.pressed(b) for b in ("a", "y", "menu")):
-            return True
-        if controls.pressed("b"):
-            return False
-    return False
+        row = (row + controls.pressed("down") - controls.pressed("up")) % len(options)
+        if any(controls.pressed(b) for b in ("b", "y", "menu")):
+            return "Resume"
+        if controls.pressed("a"):
+            return options[row]
+    return "Exit game"
 
 
 class Hands:
@@ -428,19 +413,24 @@ class Hands:
 
 
 def play_round(numbers, compete, best):
-    """Returns the games: one for the team, or one for each player."""
+    """Returns the games (one for the team, or one for each player) and what to do next."""
     games = [Game(True), Game(True)] if compete else [Game()]
     for number in numbers:
         games[number if compete else 0].join(number, speeds[number])
     hands = [Hands(0), Hands(1)]
     message, message_left = "Go!", 1.0
-    visits, visit = Visits(), None      # visit is what happens, who does it and for how long already
+    saved = best
+    shaking = 0.0
     while not controls.quit and not any(game.over for game in games):
-        draw_games(games, message, best, visit)
+        draw_games(games, message, best, (0, 3, 0, -3)[int(shaking * 30) % 4])
         dt = frame()
         # Holding MENU leaves the game. That's Arcade Box's, and still works here.
-        if (controls.pressed("menu") or controls.pressed("y")) and not pause():
-            break
+        if controls.pressed("menu") or controls.pressed("y") or woke_up:
+            choice = pause()
+            if choice != "Resume":
+                return games, choice
+            for hand in hands:
+                hand.down_blocked = True
         fast = set()
         for hand in hands:
             number = hand.number
@@ -455,18 +445,11 @@ def play_round(numbers, compete, best):
             # Someone who walked away shouldn't bury the one still playing.
             if hand.idle > SIT_OUT and len(game.players) > 1 and not game.clearing:
                 game.leave(number)
-        if visit:
-            visit = (*visit[:2], visit[2] + dt)
-            if visit[0] == "visit" and visit[2] > 3 and not any(game.dark or game.wind for game in games):
-                visit = None
-        news = visits.update(dt, games)
-        if news:
-            visit = (*news, 0.0)
-            play(news[0])
         for game in games:
             game.update(dt, fast)
 
         message_left -= dt
+        shaking = max(0.0, shaking - dt)
         if message_left <= 0:
             message = ""
         for game in games:
@@ -475,6 +458,9 @@ def play_round(numbers, compete, best):
                     count, team = detail
                     play("team" if team else "rows")
                     if not compete:
+                        if game.score > saved:      # the Pi may be turned off before the end
+                            saved = game.score
+                            save_best(saved)
                         message = f"{count} ROWS!" if count > 1 else "TEAM ROW!" if team else "ROW!"
                         message_left = 1.0
                 elif what == "level":
@@ -482,10 +468,14 @@ def play_round(numbers, compete, best):
                         play("level")
                     if not compete:
                         message, message_left = f"Level {detail}!", 1.2
+                elif what == "land" and detail:
+                    play("stomp" if detail == "Bigfoot" else "cryptid")
+                    if detail == "Bigfoot":
+                        shaking = 0.35
                 else:
                     play(what)
             game.events.clear()
-    return games
+    return games, "Over"
 
 
 def show_end(games, best):
@@ -529,12 +519,14 @@ def main():
     choice = title(best, False)
     while choice and not controls.quit:
         numbers, compete = choice
-        games = play_round(numbers, compete, best)
+        games, then = play_round(numbers, compete, best)
         score = 0 if compete else games[0].score
         if score > best:
             save_best(score)
-        again = any(game.over for game in games) and show_end(games, best)
+        again = then == "Restart" or then == "Over" and show_end(games, best)
         best = max(best, score)
+        if then == "Exit game":
+            break
         if not again:
             choice = title(best, compete)
         elif not compete:

@@ -5,15 +5,17 @@ A falling-block game for one or two players on [Arcade Box](https://github.com/a
 - **Team up:** one wide board and one score. Both players can go anywhere.
 - **Compete:** a board each, getting faster. The last one still stacking wins.
 
-Now and then a cryptid drops by to mess things up, after a short warning:
+Most pieces are plain blocks. About one in five is a cryptid, which has a face and its own trick:
 
-- **Bigfoot** stomps a junk row up from below.
-- **Mothman** turns the lights out.
-- **Chupacabra** eats some blocks.
-- **Jersey Devil** blows the falling pieces sideways.
-- **Kraken** slides the lowest rows around.
+- **Mothman** flashes in and out while it falls.
+- **Bigfoot** gives you a moment to aim, then drops hard and squashes the gaps below him.
+- **Yeti** keeps sliding when you push it, until you push back.
+- **Jersey Devil** flaps left and right.
+- **Chupacabra** eats a few blocks around the spot where it lands.
+- **Kraken** makes waves that slide the rows it lands in.
+- **Lake Monster** dives under other blocks into the deepest gap it fits.
 
-Set `VISITS = False` in `settings.py` to turn them off.
+`CRYPTID_ONE_IN` in `settings.py` says how often they come. 0 turns them off.
 
 Stick: move. A: turn. Hold Down: faster.
 The menu button (- or +): pause.
