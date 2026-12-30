@@ -73,6 +73,8 @@ class Rules(unittest.TestCase):
 
     def test_down_is_faster_but_waits_for_a_new_press(self):
         game = two_players()
+        for number, x in ((0, 3), (1, 10)):     # plain ones, because Bigfoot drops at once
+            game.players[number].piece = Piece("T", x, 0)
         for _ in range(12):
             game.update(1 / 60, {0})
         self.assertLessEqual(game.players[0].piece.y, 0)    # down was never let go
@@ -102,7 +104,7 @@ class Rules(unittest.TestCase):
 
     def test_one_in_five_is_a_cryptid(self):
         player = Stacker(0, 1)
-        player.turns = []
+        player.turns, player.cryptids = [], []      # forget the first piece
         drawn = [player.draw()[1] for _ in range(35)]
         self.assertEqual(sorted(filter(None, drawn)), sorted(CRYPTIDS))
 
