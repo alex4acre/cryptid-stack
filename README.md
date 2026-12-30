@@ -1,9 +1,9 @@
 # Cryptid Stack
 
-A falling-block game for one or two players on [Arcade Box](https://github.com/alex4acre/arcade-box).
+A falling-block game for one to three players on [Arcade Box](https://github.com/alex4acre/arcade-box).
 
-- **Team up:** one wide board and one score. Both players can go anywhere.
-- **Compete:** a board each, getting faster. The last one still stacking wins.
+- **Team up:** one wide board and one score. Up to three players, who can all go anywhere. The board grows when a third joins.
+- **Compete:** for two. A board each, getting faster. The last one still stacking wins.
 
 Most pieces are plain blocks. About one in five is a cryptid, which has a face and its own trick:
 

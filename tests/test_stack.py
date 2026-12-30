@@ -39,6 +39,26 @@ class Rules(unittest.TestCase):
         game.lock(game.players[0])
         self.assertEqual(game.players[1].piece.y, ROWS - 4)
 
+    def test_third_player_can_join_late(self):
+        game = two_players()
+        game.grid[-1] = [("T", 0)] * (game.columns - 1) + [None]
+        game.join(2, 1)
+        self.assertEqual({len(row) for row in game.grid}, {settings.COLUMNS_FOR_3})
+        self.assertEqual(game.grid[-1][0], ("T", 0))
+        game.leave(2)
+        game.join(2, 1)
+        self.assertEqual({len(row) for row in game.grid}, {settings.COLUMNS_FOR_3})
+
+    def test_three_start_apart(self):
+        for _ in range(50):
+            game = Game()
+            for number in (2, 0, 1):
+                game.join(number, 1)
+            for number in (0, 1):       # who joined before the board grew
+                game.spawn(game.players[number])
+            cells = [set(game.players[n].piece.cells()) for n in range(3)]
+            self.assertEqual(len(set.union(*cells)), 12)
+
     def test_team_row(self):
         game = two_players()
         game.grid[-1] = [None] * 2 + [("T", 1)] * (game.columns - 2)
@@ -153,13 +173,15 @@ class Rules(unittest.TestCase):
         for seed in range(60):
             random.seed(seed)
             game = two_players()
+            if seed % 2:
+                game.join(2, 1)
             for _ in range(40000):
                 if game.over:
                     break
-                number = random.randrange(2)
+                number = random.choice(list(game.players))
                 random.choice([lambda: game.move(number, 1), lambda: game.move(number, -1),
                                lambda: game.rotate(number), lambda: None])()
-                game.update(1 / 30, {n for n in (0, 1) if random.random() < 0.8})
+                game.update(1 / 30, {n for n in game.players if random.random() < 0.8})
                 if not game.clearing and not game.over:
                     for player in game.players.values():
                         self.assertTrue(game.fits(player.piece.cells()))

@@ -1,4 +1,4 @@
-"""Cryptid Stack: team up on one wide board, or compete on two."""
+"""Cryptid Stack: team up on one wide board, or compete on two boards."""
 import os
 import random
 from array import array
@@ -11,12 +11,11 @@ import settings
 from stack import ROWS, SHAPES, Game, Piece
 
 W, H, CELL = 640, 360, 16
-BOARD_W, BOARD_H = settings.COLUMNS * CELL, ROWS * CELL
-LEFT, TOP = (W - BOARD_W) // 2, 26
+BOARD_H, TOP = ROWS * CELL, 26
 GAP = 24                # between the two boards of Compete
 NIGHT, WELL, LINE = (18, 24, 44), (8, 10, 22), (24, 29, 50)
 WHITE, GREY, GOLD, BLACK = (245, 245, 235), (160, 168, 190), (255, 214, 90), (15, 15, 20)
-PLAYER = [(255, 150, 40), (70, 220, 255)]       # orange and light blue
+PLAYER = [(255, 150, 40), (70, 220, 255), (255, 125, 200)]     # orange, light blue and pink
 FIRST_REPEAT, REPEAT = 0.18, 0.05               # holding left or right
 SIT_OUT = 25                                    # seconds without a button
 
@@ -43,7 +42,7 @@ clock = pygame.time.Clock()
 small, medium, big = (pygame.font.Font(None, size) for size in (24, 34, 72))
 controls = Controls()
 save_file = Path(os.environ.get("ARCADE_SAVE_DIR", ".")) / "best.txt"
-speeds = [1, 1]         # what each player picked, in settings.SPEEDS
+speeds = [1, 1, 1]      # what each player picked, in settings.SPEEDS
 wins = [0, 0]           # in Compete, until the game is closed
 words = {}
 woke_up = False
@@ -219,20 +218,46 @@ def draw_panel(game, number, x):
         write("to join!", small, x, 152)
         return
     write("Next", small, x, 106, GREY)
+    draw_next(player, x, 130)
+    if player.next[1]:
+        write(player.next[1], small, x, 170)
+    write(settings.SPEEDS[player.speed][0], small, x, 194, GREY)
+    draw_trick(game, player, x, 240)
+    draw_help(x)
+
+
+def draw_small_panel(game, number, x, y):
+    """The same with three players, where two share a side."""
+    write(f"Player {number + 1}", medium, x, y, PLAYER[number])
+    player = game.players.get(number)
+    if not player:
+        write("Press A", small, x, y + 34)
+        write("to join!", small, x, y + 54)
+        return
+    write("Next", small, x - 44, y + 40, GREY)
+    draw_next(player, x + 20, y + 32)
+    draw_trick(game, player, x, y + 74)
+
+
+def draw_next(player, x, y):
     kind, cryptid = player.next
     piece = Piece(kind, 0, 0, cryptid)
     wide = max(cx for cx, _ in piece.shape) + 1
-    draw_piece(piece.cells(), piece.look, color, x - wide * CELL // 2, 130 - (CELL if kind == "I" else 0))
-    if cryptid:
-        write(cryptid, small, x, 170)
-    write(settings.SPEEDS[player.speed][0], small, x, 194, GREY)
-    now = player.piece.cryptid
-    if now and not (game.clearing and player is game.spawn_after):      # say what this one does
-        _, edge, trick = CRYPTIDS[now]
-        screen.fill(edge, (x - 64, 240, 128, 52))
-        screen.fill(BLACK, (x - 62, 242, 124, 48))
-        write(now, small, x, 249)
-        write(trick, small, x, 269, GOLD)
+    draw_piece(piece.cells(), piece.look, PLAYER[player.number], x - wide * CELL // 2, y - (CELL if kind == "I" else 0))
+
+
+def draw_trick(game, player, x, y):
+    """If the falling piece is a cryptid, say what it does."""
+    name = player.piece.cryptid
+    if name and not (game.clearing and player is game.spawn_after):
+        _, edge, trick = CRYPTIDS[name]
+        screen.fill(edge, (x - 64, y, 128, 52))
+        screen.fill(BLACK, (x - 62, y + 2, 124, 48))
+        write(name, small, x, y + 9)
+        write(trick, small, x, y + 29, GOLD)
+
+
+def draw_help(x):
     write("A: turn", small, x, 297)
     write("Down: faster", small, x, 317)
     write("- or +: pause", small, x, 337)
@@ -281,13 +306,22 @@ def draw_games(games, message, best, shake=0):
             draw_panel(games[number], number, x)
             write(f"Rows {games[number].rows}", small, x, 218)
     else:
-        draw_board(game, LEFT + shake)
+        left = (W - game.columns * CELL) // 2
+        draw_board(game, left + shake)
         write(f"Score {game.score}", small, W // 2 - 80, 5, GOLD)
         write(f"Rows {game.rows}", small, W // 2 + 20, 5)
         write(f"Level {game.level}", small, W // 2 + 95, 5)
-        write(f"Best {max(best, game.score)}", small, LEFT // 2, 24, GREY)
-        draw_panel(game, 0, LEFT // 2)
-        draw_panel(game, 1, W - LEFT // 2)
+        write(f"Best {max(best, game.score)}", small, left // 2, 24, GREY)
+        if game.wide:
+            draw_small_panel(game, 0, left // 2, 56)
+            draw_small_panel(game, 1, W - left // 2, 56)
+            draw_small_panel(game, 2, left // 2, 206)
+            draw_help(W - left // 2)
+        else:
+            draw_panel(game, 0, left // 2)
+            draw_panel(game, 1, W - left // 2)
+            if controls.players[2].connected:
+                write("Player 3: press A", small, left // 2, 46, PLAYER[2])
     if message:
         screen.fill(BLACK, (W // 2 - 110, TOP + 54, 220, 36))
         write(message, medium, W // 2, TOP + 60, GOLD)
@@ -309,10 +343,10 @@ def frame():
 
 def title(best, compete):
     """Pick the game and speeds, then wait for A. Returns (who plays, compete), or None to leave."""
-    ready = [True, False]
+    ready = [True, False, False]
     while not controls.quit:
         frame()
-        for number in (0, 1):
+        for number in range(3):
             buttons = controls.players[number]
             if not ready[number]:
                 if any(buttons.pressed(b) for b in ("a", "left", "right", "up", "down")):
@@ -326,12 +360,12 @@ def title(best, compete):
             if step:
                 speeds[number] = max(0, min(len(settings.SPEEDS) - 1, speeds[number] + step))
                 play("turn")
-            if buttons.pressed("a") and (all(ready) or not compete):
-                return [n for n in (0, 1) if ready[n]], compete
+            if buttons.pressed("a") and (ready[1] or not compete):
+                return [0, 1] if compete else [n for n in range(3) if ready[n]], compete
             if buttons.pressed("b"):
                 if number == 0:
                     return None
-                ready[1] = False
+                ready[number] = False
         screen.blit(background, (0, 0))
         write("Cryptid Stack", big, W // 2, 14, GOLD)
         for i, (name, (kind, *_)) in enumerate(CRYPTIDS.items()):
@@ -342,16 +376,18 @@ def title(best, compete):
             write(name, medium, x, 123, BLACK if picked else GREY)
         about = "Last one still stacking wins!" if compete else "Fill whole rows together!"
         write(f"{about}   (Up or down: change)", small, W // 2, 160)
-        for number, x in ((0, 170), (1, 470)):
-            screen.fill(PLAYER[number], (x - 122, 188, 244, 88))
-            screen.fill(WELL, (x - 119, 191, 238, 82))
+        for number, x in ((0, 114), (1, 320), (2, 526)):
+            screen.fill(PLAYER[number], (x - 97, 188, 194, 88))
+            screen.fill(WELL, (x - 94, 191, 188, 82))
             write(f"Player {number + 1}", medium, x, 199, PLAYER[number])
-            if ready[number]:
+            if number == 2 and compete:
+                write("Team up only", small, x, 234, GREY)
+            elif ready[number]:
                 write(f"<  {settings.SPEEDS[speeds[number]][0]}  >", medium, x, 226)
                 write("Left or right: speed", small, x, 252, GREY)
             else:
                 write("Press A to join", small, x, 234)
-        start = "A: start" if all(ready) or not compete else "Compete needs 2 players"
+        start = "A: start" if ready[1] or not compete else "Compete needs 2 players"
         write(f"{start}     B: leave", medium, W // 2, 290)
         write(f"Team best {best}", small, W // 2, 325, GOLD)
     return None
@@ -415,9 +451,9 @@ class Hands:
 def play_round(numbers, compete, best):
     """Returns the games (one for the team, or one for each player) and what to do next."""
     games = [Game(True), Game(True)] if compete else [Game()]
-    for number in numbers:
+    for number in sorted(numbers, reverse=True):        # player 3 first, who makes the board wider
         games[number if compete else 0].join(number, speeds[number])
-    hands = [Hands(0), Hands(1)]
+    hands = [Hands(number) for number in range(2 if compete else 3)]
     message, message_left = "Go!", 1.0
     saved = best
     shaking = 0.0

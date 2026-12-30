@@ -82,6 +82,7 @@ class Game:
     def __init__(self, compete=False):
         self.compete = compete      # a board for one player, that speeds up with time
         self.columns = settings.COMPETE_COLUMNS if compete else settings.COLUMNS
+        self.wide = False           # set once a third player has joined
         self.time = 0.0
         self.grid = [[None] * self.columns for _ in range(ROWS)]    # None or (look, player)
         self.players = {}
@@ -95,8 +96,18 @@ class Game:
         self.events = []        # what happened, for sounds and messages
 
     def join(self, number, speed):
+        if number == 2:
+            self.widen(settings.COLUMNS_FOR_3)
         self.players[number] = Stacker(number, speed)
         self.spawn(self.players[number])
+
+    def widen(self, columns):
+        """Make room for a third player. It stays this wide, even if someone leaves."""
+        self.wide = True
+        for row in self.grid:
+            row.extend([None] * (columns - self.columns))
+        self.columns = max(columns, self.columns)
+        self.version += 1
 
     def leave(self, number):
         self.players.pop(number, None)
@@ -104,8 +115,10 @@ class Game:
     def spawn(self, player):
         (kind, cryptid), player.next = player.next, player.draw()
         size = SHAPES[kind][0]
-        if self.compete:
+        if self.compete or player.number == 2:
             middle = self.columns // 2
+        elif self.wide:
+            middle = self.columns // 6 if player.number == 0 else self.columns - self.columns // 6
         else:
             middle = self.columns // 4 if player.number == 0 else self.columns - self.columns // 4
         player.piece = Piece(kind, middle - (size + 1) // 2, -1 if kind == "I" else 0, cryptid)
@@ -238,7 +251,7 @@ class Game:
         self.spawn(player)
 
     def start_clear(self, full):
-        team = sum({0, 1} <= {owner for _, owner in self.grid[y]} for y in full)
+        team = sum(len({owner for _, owner in self.grid[y]}) > 1 for y in full)
         points = settings.ROW_POINTS[min(len(full), len(settings.ROW_POINTS) - 1)]
         self.score += (points + team * settings.TEAM_BONUS) * self.level
         self.rows += len(full)
